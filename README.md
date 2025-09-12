@@ -61,3 +61,8 @@ MATCH (:User {name:'Harry Potter'})-[:FRIEND_OF]->(f) RETURN f.name;
 // Average degree per universe
 MATCH (u:User) RETURN u.universe AS universe, avg(size((u)--())) AS avgDegree;
 ```
+
+### Learn more
+Cypher is a very intuitive, pattern-oriented query language; if you can draw the nodes and relationships, you can usually write the query directly. Official introduction & reference: https://neo4j.com/docs/cypher-manual/current/introduction/
+
+> Tip: Using Copilot Chat to draft or refine Cypher queries is a valid and productive workflow—generate, run, inspect the graph visualization, then iterate.
