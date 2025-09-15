@@ -35,7 +35,7 @@ WITH hp, name,
     WHEN 'Cho Chang' THEN 'female'
     ELSE 'male'
   END AS sex,
-  CASE name
+  CASE
     // Gryffindor
     WHEN name IN ['Harry Potter','Ron Weasley','Hermione Granger','Ginny Weasley','Fred Weasley','George Weasley','Arthur Weasley','Molly Weasley','Percy Weasley','Bill Weasley','Charlie Weasley','Neville Longbottom','Albus Dumbledore','Minerva McGonagall','Rubeus Hagrid','Sirius Black','Remus Lupin','James Potter','Lily Potter'] THEN 'Gryffindor'
     // Slytherin
@@ -46,7 +46,7 @@ WITH hp, name,
     WHEN name IN ['Cedric Diggory'] THEN 'Hufflepuff'
     ELSE null
   END AS house,
-  CASE name
+  CASE
     WHEN name IN ['Harry Potter','Ron Weasley','Hermione Granger','Ginny Weasley','Fred Weasley','George Weasley','Arthur Weasley','Molly Weasley','Percy Weasley','Bill Weasley','Charlie Weasley','Neville Longbottom','Luna Lovegood','Albus Dumbledore','Minerva McGonagall','Rubeus Hagrid','Sirius Black','Remus Lupin','James Potter','Lily Potter','Cedric Diggory','Cho Chang','Dobby'] THEN 'Good'
     WHEN name IN ['Bellatrix Lestrange','Lucius Malfoy','Narcissa Malfoy','Dolores Umbridge','Peter Pettigrew'] THEN 'Bad'
     // Ambiguous: Draco, Snape
@@ -60,7 +60,17 @@ SET u._typeTmp    = t,
     u._ageTmp     = 20 + (size(name) % 25),
     u._houseTmp   = house,
     u._alignmentTmp = alignment
-MERGE (u)-[:IN_UNIVERSE]->(hp);
+MERGE (u)-[:IN_UNIVERSE]->(hp)
+// Inline link House (if known)
+FOREACH (_ IN CASE WHEN house IS NULL THEN [] ELSE [1] END |
+  MERGE (h:House {name: house})
+  MERGE (u)-[:IN_HOUSE]->(h)
+)
+// Inline link Alignment (if known)
+FOREACH (_ IN CASE WHEN alignment IS NULL THEN [] ELSE [1] END |
+  MERGE (al:Alignment {name: alignment})
+  MERGE (u)-[:HAS_ALIGNMENT]->(al)
+);
 
 // ----------------------
 // Star Wars users
@@ -70,6 +80,7 @@ WITH [
 ] AS swUsers
 MATCH (sw:Universe {name:'Star Wars'})
 UNWIND swUsers AS name
+// 1) Basic attributes + Order affiliation
 WITH sw, name,
   CASE WHEN name IN ['BB-8','R2-D2','C-3PO'] THEN 'Robot' ELSE 'Humanoid' END AS t,
   CASE
@@ -81,10 +92,14 @@ WITH sw, name,
     WHEN name IN ['Yoda','Mace Windu','Obi-Wan Kenobi','Anakin Skywalker','Qui-Gon Jinn','Luke Skywalker','Leia Organa','Rey','Ahsoka Tano'] THEN 'Jedi'
     WHEN name IN ['Darth Maul','Count Dooku','Emperor Palpatine','Kylo Ren'] THEN 'Sith'
     ELSE null
-  END AS orderAffiliation,
-  CASE name
+  END AS orderAffiliation
+// 2) Alignment for Star Wars: explicit lists, else derive from Order (Jedi=Good, Sith=Bad)
+WITH sw, name, t, sex, orderAffiliation,
+  CASE
     WHEN name IN ['Luke Skywalker','Leia Organa','Han Solo','Chewbacca','Obi-Wan Kenobi','Padmé Amidala','Yoda','Mace Windu','Qui-Gon Jinn','Rey','Finn','Poe Dameron','BB-8','R2-D2','C-3PO','Lando Calrissian','Wedge Antilles','Ahsoka Tano','Admiral Ackbar'] THEN 'Good'
     WHEN name IN ['Darth Maul','Count Dooku','Anakin Skywalker','Kylo Ren','Jabba the Hutt','Boba Fett','Jango Fett','Emperor Palpatine','Greedo','Grand Moff Tarkin'] THEN 'Bad'
+    WHEN orderAffiliation = 'Jedi' THEN 'Good'
+    WHEN orderAffiliation = 'Sith' THEN 'Bad'
     ELSE null
   END AS alignment
 MERGE (u:User {name:name})
@@ -94,7 +109,17 @@ SET u._typeTmp      = t,
     u._ageTmp       = CASE WHEN t = 'Robot' THEN null ELSE 20 + (size(name) % 25) END,
     u._orderTmp     = orderAffiliation,
     u._alignmentTmp = alignment
-MERGE (u)-[:IN_UNIVERSE]->(sw);
+MERGE (u)-[:IN_UNIVERSE]->(sw)
+// Inline link Order (if known)
+FOREACH (_ IN CASE WHEN orderAffiliation IS NULL THEN [] ELSE [1] END |
+  MERGE (o:Order {name: orderAffiliation})
+  MERGE (u)-[:HAS_ORDER]->(o)
+)
+// Inline link Alignment (if known)
+FOREACH (_ IN CASE WHEN alignment IS NULL THEN [] ELSE [1] END |
+  MERGE (al:Alignment {name: alignment})
+  MERGE (u)-[:HAS_ALIGNMENT]->(al)
+);
 
 // Canonical age overrides (last known age before the character dies). Others use fallback or null.
 WITH [
@@ -208,22 +233,22 @@ WITH u, u._typeTmp AS typeName
 MERGE (t:Type {name: typeName})
 MERGE (u)-[:HAS_TYPE]->(t);
 
-// Create and link Alignment nodes (skip when unknown)
+// Safety bulk-linking using staged values (in case inline linking was skipped by planner)
+// Alignment (both universes)
 MATCH (u:User)
 WHERE u._alignmentTmp IS NOT NULL
 WITH u, u._alignmentTmp AS alignmentName
 MERGE (al:Alignment {name: alignmentName})
 MERGE (u)-[:HAS_ALIGNMENT]->(al);
 
-// Create and link Order (Jedi/Sith) or House nodes depending on Universe
-// Star Wars: Order (Jedi/Sith)
+// Order (Star Wars only)
 MATCH (u:User)-[:IN_UNIVERSE]->(:Universe {name:'Star Wars'})
 WHERE u._orderTmp IS NOT NULL
 WITH u, u._orderTmp AS orderName
 MERGE (o:Order {name: orderName})
 MERGE (u)-[:HAS_ORDER]->(o);
 
-// Harry Potter: House (Gryffindor/Slytherin/Ravenclaw/Hufflepuff)
+// House (Harry Potter only)
 MATCH (u:User)-[:IN_UNIVERSE]->(:Universe {name:'Harry Potter'})
 WHERE u._houseTmp IS NOT NULL
 WITH u, u._houseTmp AS houseName
