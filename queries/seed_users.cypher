@@ -1,7 +1,9 @@
 // File: queries/seed_users.cypher
-// Seed users for two universes and connect them to Universe nodes using IN_UNIVERSE relationships.
-// Adds properties: sex, age, type (Humanoid or Robot). For droids (robots): sex = null, age = null.
-// For humanoids with unknown exact ages, assigns a deterministic reasonable age: 20 + (size(name) % 25).
+// Seeds two universes (Harry Potter, Star Wars) and their users.
+// Modeling:
+// - Universe as nodes; users link via IN_UNIVERSE.
+// - Sex, Type, Alignment, Order (Jedi/Sith), and House are nodes linked from users.
+// - Age is a numeric property on User (null for droids). Unknown humanoid ages use a deterministic fallback 20–44.
 
 // Constraints
 CREATE CONSTRAINT user_name_unique IF NOT EXISTS FOR (u:User) REQUIRE u.name IS UNIQUE;
@@ -32,12 +34,32 @@ WITH hp, name,
     WHEN 'Dolores Umbridge' THEN 'female'
     WHEN 'Cho Chang' THEN 'female'
     ELSE 'male'
-  END AS sex
+  END AS sex,
+  CASE name
+    // Gryffindor
+    WHEN name IN ['Harry Potter','Ron Weasley','Hermione Granger','Ginny Weasley','Fred Weasley','George Weasley','Arthur Weasley','Molly Weasley','Percy Weasley','Bill Weasley','Charlie Weasley','Neville Longbottom','Albus Dumbledore','Minerva McGonagall','Rubeus Hagrid','Sirius Black','Remus Lupin','James Potter','Lily Potter'] THEN 'Gryffindor'
+    // Slytherin
+    WHEN name IN ['Draco Malfoy','Severus Snape','Lucius Malfoy','Narcissa Malfoy','Dolores Umbridge','Bellatrix Lestrange'] THEN 'Slytherin'
+    // Ravenclaw
+    WHEN name IN ['Luna Lovegood','Cho Chang'] THEN 'Ravenclaw'
+    // Hufflepuff
+    WHEN name IN ['Cedric Diggory'] THEN 'Hufflepuff'
+    ELSE null
+  END AS house,
+  CASE name
+    WHEN name IN ['Harry Potter','Ron Weasley','Hermione Granger','Ginny Weasley','Fred Weasley','George Weasley','Arthur Weasley','Molly Weasley','Percy Weasley','Bill Weasley','Charlie Weasley','Neville Longbottom','Luna Lovegood','Albus Dumbledore','Minerva McGonagall','Rubeus Hagrid','Sirius Black','Remus Lupin','James Potter','Lily Potter','Cedric Diggory','Cho Chang','Dobby'] THEN 'Good'
+    WHEN name IN ['Bellatrix Lestrange','Lucius Malfoy','Narcissa Malfoy','Dolores Umbridge','Peter Pettigrew'] THEN 'Bad'
+    // Ambiguous: Draco, Snape
+    WHEN name IN ['Draco Malfoy','Severus Snape'] THEN 'Good'
+    ELSE null
+  END AS alignment
 MERGE (u:User {name:name})
-SET u._typeTmp = t,
-    u._sexTmp  = sex,
+SET u._typeTmp    = t,
+    u._sexTmp     = sex,
     // Fallback age for unknown humanoids (deterministic 20–44)
-    u._ageTmp  = 20 + (size(name) % 25)
+    u._ageTmp     = 20 + (size(name) % 25),
+    u._houseTmp   = house,
+    u._alignmentTmp = alignment
 MERGE (u)-[:IN_UNIVERSE]->(hp);
 
 // ----------------------
@@ -54,12 +76,24 @@ WITH sw, name,
     WHEN name IN ['BB-8','R2-D2','C-3PO'] THEN null
     WHEN name IN ['Leia Organa','Padmé Amidala','Rey','Ahsoka Tano'] THEN 'female'
     ELSE 'male'
-  END AS sex
+  END AS sex,
+  CASE name
+    WHEN name IN ['Yoda','Mace Windu','Obi-Wan Kenobi','Anakin Skywalker','Qui-Gon Jinn','Luke Skywalker','Leia Organa','Rey','Ahsoka Tano'] THEN 'Jedi'
+    WHEN name IN ['Darth Maul','Count Dooku','Emperor Palpatine','Kylo Ren'] THEN 'Sith'
+    ELSE null
+  END AS orderAffiliation,
+  CASE name
+    WHEN name IN ['Luke Skywalker','Leia Organa','Han Solo','Chewbacca','Obi-Wan Kenobi','Padmé Amidala','Yoda','Mace Windu','Qui-Gon Jinn','Rey','Finn','Poe Dameron','BB-8','R2-D2','C-3PO','Lando Calrissian','Wedge Antilles','Ahsoka Tano','Admiral Ackbar'] THEN 'Good'
+    WHEN name IN ['Darth Maul','Count Dooku','Anakin Skywalker','Kylo Ren','Jabba the Hutt','Boba Fett','Jango Fett','Emperor Palpatine','Greedo','Grand Moff Tarkin'] THEN 'Bad'
+    ELSE null
+  END AS alignment
 MERGE (u:User {name:name})
-SET u._typeTmp = t,
-    u._sexTmp  = sex,
+SET u._typeTmp      = t,
+    u._sexTmp       = sex,
     // Fallback age for unknown humanoids (deterministic 20–44)
-    u._ageTmp  = CASE WHEN t = 'Robot' THEN null ELSE 20 + (size(name) % 25) END
+    u._ageTmp       = CASE WHEN t = 'Robot' THEN null ELSE 20 + (size(name) % 25) END,
+    u._orderTmp     = orderAffiliation,
+    u._alignmentTmp = alignment
 MERGE (u)-[:IN_UNIVERSE]->(sw);
 
 // Canonical age overrides (last known age before the character dies). Others use fallback or null.
@@ -151,36 +185,62 @@ MERGE (b)-[:FRIEND_OF]->(a);
 // ----------------------
 // Create uniqueness constraints on new node labels
 CREATE CONSTRAINT sex_name_unique IF NOT EXISTS FOR (s:Sex) REQUIRE s.name IS UNIQUE;
-CREATE CONSTRAINT age_value_unique IF NOT EXISTS FOR (a:Age) REQUIRE a.value IS UNIQUE;
 CREATE CONSTRAINT type_name_unique IF NOT EXISTS FOR (t:Type) REQUIRE t.name IS UNIQUE;
+CREATE CONSTRAINT alignment_name_unique IF NOT EXISTS FOR (a:Alignment) REQUIRE a.name IS UNIQUE;
+CREATE CONSTRAINT order_name_unique IF NOT EXISTS FOR (o:Order) REQUIRE o.name IS UNIQUE;
+CREATE CONSTRAINT house_name_unique IF NOT EXISTS FOR (h:House) REQUIRE h.name IS UNIQUE;
 
-// Create and link Sex nodes (Unknown for null)
+// Create and link Sex nodes (skip when unknown)
 MATCH (u:User)
-WITH u, coalesce(u._sexTmp,'Unknown') AS sexName
+WHERE u._sexTmp IS NOT NULL
+WITH u, u._sexTmp AS sexName
 MERGE (s:Sex {name: sexName})
 MERGE (u)-[:HAS_SEX]->(s);
 
-// Create and link Age nodes (Unknown for null)
+// Set Age property on users (null for droids already set via _ageTmp)
 MATCH (u:User)
-WITH u, CASE WHEN u._ageTmp IS NULL THEN 'Unknown' ELSE toString(u._ageTmp) END AS ageVal
-MERGE (a:Age {value: ageVal})
-MERGE (u)-[:HAS_AGE]->(a);
+SET u.age = u._ageTmp;
 
-// Create and link Type nodes
+// Create and link Type nodes (skip when unknown)
 MATCH (u:User)
-WITH u, coalesce(u._typeTmp,'Unknown') AS typeName
+WHERE u._typeTmp IS NOT NULL
+WITH u, u._typeTmp AS typeName
 MERGE (t:Type {name: typeName})
 MERGE (u)-[:HAS_TYPE]->(t);
 
+// Create and link Alignment nodes (skip when unknown)
+MATCH (u:User)
+WHERE u._alignmentTmp IS NOT NULL
+WITH u, u._alignmentTmp AS alignmentName
+MERGE (al:Alignment {name: alignmentName})
+MERGE (u)-[:HAS_ALIGNMENT]->(al);
+
+// Create and link Order (Jedi/Sith) or House nodes depending on Universe
+// Star Wars: Order (Jedi/Sith)
+MATCH (u:User)-[:IN_UNIVERSE]->(:Universe {name:'Star Wars'})
+WHERE u._orderTmp IS NOT NULL
+WITH u, u._orderTmp AS orderName
+MERGE (o:Order {name: orderName})
+MERGE (u)-[:HAS_ORDER]->(o);
+
+// Harry Potter: House (Gryffindor/Slytherin/Ravenclaw/Hufflepuff)
+MATCH (u:User)-[:IN_UNIVERSE]->(:Universe {name:'Harry Potter'})
+WHERE u._houseTmp IS NOT NULL
+WITH u, u._houseTmp AS houseName
+MERGE (h:House {name: houseName})
+MERGE (u)-[:IN_HOUSE]->(h);
+
 // Cleanup temporary properties if present
 MATCH (u:User)
-REMOVE u._sexTmp, u._ageTmp, u._typeTmp;
+REMOVE u._sexTmp, u._ageTmp, u._typeTmp, u._alignmentTmp, u._orderTmp, u._houseTmp;
 
 // Summary
 RETURN {
-  totalUsers:   count { MATCH (:User) },
-  totalUniverses: count { MATCH (:Universe) },
-  totalSexNodes: count { MATCH (:Sex) },
-  totalAgeNodes: count { MATCH (:Age) },
-  totalTypeNodes: count { MATCH (:Type) }
+  totalUsers:        count { MATCH (:User) },
+  totalUniverses:    count { MATCH (:Universe) },
+  totalSexNodes:     count { MATCH (:Sex) },
+  totalTypeNodes:    count { MATCH (:Type) },
+  totalAlignmentNodes: count { MATCH (:Alignment) },
+  totalOrderNodes:     count { MATCH (:Order) },
+  totalHouseNodes:     count { MATCH (:House) }
 } AS summary;
