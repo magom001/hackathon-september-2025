@@ -19,6 +19,8 @@ UNWIND [
   {name:'Bill Weasley',          city:'London',     district:'Shoreditch',       latitude:51.5270, longitude:-0.0780},
   {name:'Charlie Weasley',       city:'London',     district:'Notting Hill',     latitude:51.5096, longitude:-0.2055},
   {name:'Neville Longbottom',    city:'London',     district:'Canary Wharf',     latitude:51.5054, longitude:-0.0235},
+  {name:'Lord Voldemort',        city:'London',     district:'Whitechapel',      latitude:51.5194, longitude:-0.0590},
+  {name:'Darth Vader',           city:'London',     district:'Soho',             latitude:51.5136, longitude:-0.1310},
 
   // Liverpool (12)
   {name:'Luna Lovegood',         city:'Liverpool',  district:'City Centre',      latitude:53.4070, longitude:-2.9917},
@@ -85,3 +87,29 @@ SET u.city     = row.city,
 MATCH (u:User)
 RETURN u.city AS city, count(*) AS usersInCity
 ORDER BY city;
+
+
+// Show users near Darth Vader
+MATCH (center:User {name:"Darth Vader"})
+MATCH (other:User)
+WHERE other <> center
+  AND other.location IS NOT NULL
+  AND point.distance(center.location, other.location) <= 10000
+RETURN other, center
+
+// Show users with same interests who live nearby
+// Recommendation: users within 10 km of Darth Vader sharing >= 2 interests (excluding existing friends)
+MATCH (dv:User {name:'Darth Vader'})
+MATCH (dv)-[:INTERESTED_IN]->(dvInt:Interest)<-[:INTERESTED_IN]-(other:User)
+WHERE other <> dv
+  AND other.location IS NOT NULL
+  AND dv.location IS NOT NULL
+  AND point.distance(dv.location, other.location) <= 10000
+  AND NOT (dv)-[:FRIEND_OF]-(other)          // remove if you want current friends too
+WITH dv, other, collect(DISTINCT dvInt.name) AS commonInterests, count(DISTINCT dvInt) AS commonCount
+WHERE commonCount >= 2
+RETURN other.name AS candidateUser,
+       commonCount AS sharedInterestCount,
+       commonInterests,
+       round(point.distance(dv.location, other.location)/1000.0 * 100)/100 AS kmDistance
+ORDER BY sharedInterestCount DESC, kmDistance ASC, candidateUser;

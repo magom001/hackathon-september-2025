@@ -1,16 +1,16 @@
 CREATE CONSTRAINT user_name_unique IF NOT EXISTS FOR (u:User) REQUIRE u.name IS UNIQUE;
 
-// Create Harry Potter users (30)
+// Create Harry Potter users (31)
 WITH [
-'Harry Potter','Ron Weasley','Hermione Granger','Ginny Weasley','Fred Weasley','George Weasley','Arthur Weasley','Molly Weasley','Percy Weasley','Bill Weasley','Charlie Weasley','Neville Longbottom','Luna Lovegood','Draco Malfoy','Severus Snape','Albus Dumbledore','Minerva McGonagall','Rubeus Hagrid','Sirius Black','Remus Lupin','Peter Pettigrew','James Potter','Lily Potter','Bellatrix Lestrange','Lucius Malfoy','Narcissa Malfoy','Dolores Umbridge','Cedric Diggory','Cho Chang','Dobby'
+'Harry Potter','Ron Weasley','Hermione Granger','Ginny Weasley','Fred Weasley','George Weasley','Arthur Weasley','Molly Weasley','Percy Weasley','Bill Weasley','Charlie Weasley','Neville Longbottom','Luna Lovegood','Draco Malfoy','Severus Snape','Albus Dumbledore','Minerva McGonagall','Rubeus Hagrid','Sirius Black','Remus Lupin','Peter Pettigrew','James Potter','Lily Potter','Bellatrix Lestrange','Lucius Malfoy','Narcissa Malfoy','Dolores Umbridge','Cedric Diggory','Cho Chang','Dobby','Lord Voldemort'
 ] AS hpUsers
 UNWIND hpUsers AS name
 MERGE (u:User {name:name})
 SET u.universe='Harry Potter';
 
-// Create Star Wars users (30)
+// Create Star Wars users (31)
 WITH [
-'Luke Skywalker','Leia Organa','Han Solo','Chewbacca','Obi-Wan Kenobi','Anakin Skywalker','Padmé Amidala','Yoda','Mace Windu','Darth Maul','Count Dooku','Qui-Gon Jinn','Rey','Finn','Poe Dameron','Kylo Ren','BB-8','R2-D2','C-3PO','Jabba the Hutt','Lando Calrissian','Boba Fett','Jango Fett','Emperor Palpatine','Greedo','Grand Moff Tarkin','Wedge Antilles','Saw Gerrera','Ahsoka Tano','Admiral Ackbar'
+'Luke Skywalker','Leia Organa','Han Solo','Chewbacca','Obi-Wan Kenobi','Anakin Skywalker','Padmé Amidala','Yoda','Mace Windu','Darth Maul','Count Dooku','Qui-Gon Jinn','Rey','Finn','Poe Dameron','Kylo Ren','BB-8','R2-D2','C-3PO','Jabba the Hutt','Lando Calrissian','Boba Fett','Jango Fett','Emperor Palpatine','Greedo','Grand Moff Tarkin','Wedge Antilles','Saw Gerrera','Ahsoka Tano','Admiral Ackbar','Darth Vader'
 ] AS swUsers
 UNWIND swUsers AS name
 MERGE (u:User {name:name})
@@ -38,7 +38,10 @@ WITH [
 ['Percy Weasley','Harry Potter'],['Percy Weasley','Ron Weasley'],['Percy Weasley','Hermione Granger'],
 ['Bill Weasley','Harry Potter'],['Bill Weasley','Ron Weasley'],['Bill Weasley','Hermione Granger'],
 ['Charlie Weasley','Harry Potter'],['Charlie Weasley','Ron Weasley'],['Charlie Weasley','Hermione Granger'],
-['Ginny Weasley','Ron Weasley'],['Ginny Weasley','Hermione Granger']
+['Ginny Weasley','Ron Weasley'],['Ginny Weasley','Hermione Granger'],
+// Lord Voldemort relationships
+['Lord Voldemort','Bellatrix Lestrange'],['Lord Voldemort','Lucius Malfoy'],
+['Lord Voldemort','Severus Snape'],['Lord Voldemort','Draco Malfoy'],['Lord Voldemort','Peter Pettigrew']
 ] AS hpRels
 UNWIND hpRels AS pair
 MATCH (a:User {name:pair[0], universe:'Harry Potter'}),(b:User {name:pair[1], universe:'Harry Potter'})
@@ -64,6 +67,3 @@ UNWIND swRels AS pair
 MATCH (a:User {name:pair[0], universe:'Star Wars'}),(b:User {name:pair[1], universe:'Star Wars'})
 MERGE (a)-[:FRIEND_OF]->(b)
 MERGE (b)-[:FRIEND_OF]->(a);
-
-// Summary
-MATCH (u:User) RETURN count(u) AS totalUsers;
